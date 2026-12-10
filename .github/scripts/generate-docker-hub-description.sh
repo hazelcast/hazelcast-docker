@@ -2,6 +2,42 @@
 
 set -o errexit -o nounset -o pipefail ${RUNNER_DEBUG:+-x}
 
+function echoinfo() {
+  echo "$@" >&2
+}
+
+function curl_with_retry() {
+  local max_attempts=5
+  local delay=2
+  local attempt=1
+  local output
+  local rc=0
+
+  while true; do
+    if output=$(
+      curl \
+        --fail \
+        --silent \
+        --show-error \
+        "$@"
+    ); then
+      printf '%s' "$output"
+      return 0
+    fi
+    rc=$?
+
+    if [ "$attempt" -ge "$max_attempts" ]; then
+      echo "curl failed after ${max_attempts} attempts (exit code: ${rc})"
+      exit 1
+    fi
+
+    echoinfo "Attempt ${attempt}/${max_attempts} failed (rc=${rc}); retrying in ${delay}s..."
+    sleep "$delay"
+    delay=$((delay * 2))
+    attempt=$((attempt + 1))
+  done
+}
+
 # Returns an output _like_:
 # - 5, 5-jdk21, 5.5, 5.5-jdk21, 5.5.0, 5.5.0-jdk21, latest, latest-jdk21
 # - 5-jdk11, 5.3.7, 5.3.7-jdk11, latest-jdk11
@@ -13,15 +49,27 @@ function get_formatted_latest_docker_tags() {
   local TOKEN=$(get_docker_access_token)
 
   while true; do
-    local RESPONSE=$( \
-      curl --fail \
-        --silent \
-        --show-error \
-        --header "Authorization: Bearer ${TOKEN}" \
-        "https://hub.docker.com/v2/repositories/$REPO_NAME/tags/?page=${PAGE}&page_size=100")
-    local CURRENT_TAGS=$(echo "${RESPONSE}" | jq -r '.results | group_by(.digest) | .[] | {image: .[0].name, tags: [.[].name]}')
+    local RESPONSE
+
+    echoinfo "Fetching tags for ${REPO_NAME} (page ${PAGE})..."
+
+    RESPONSE=$(curl_with_retry \
+      --header "Authorization: Bearer ${TOKEN}" \
+      "https://hub.docker.com/v2/repositories/$REPO_NAME/tags/?page=${PAGE}&page_size=100")
+
+    local CURRENT_TAGS=$(
+      echo "${RESPONSE}" | jq \
+        --raw-output \
+        '.results | group_by(.digest) | .[] | {image: .[0].name, tags: [.[].name]}'
+    )
+
     local TAGS="${TAGS}${CURRENT_TAGS}"
-    local  HAS_NEXT=$(echo "${RESPONSE}" | jq -r '.next')
+    local HAS_NEXT=$(
+      echo "${RESPONSE}" | jq \
+        --raw-output \
+        '.next'
+    )
+
     if [ "$HAS_NEXT" == "null" ]; then
       break
     else
@@ -29,22 +77,30 @@ function get_formatted_latest_docker_tags() {
     fi
   done
 
-  local LATEST_TAGS=$(echo "${TAGS}" | jq -sr '.[] | select(
-  any(.tags[]; match("^5\\..(-slim)?$|latest"))
-)')
+  local LATEST_TAGS=$(
+    echo "${TAGS}" | jq \
+      --slurp \
+      --raw-output \
+      '.[] | select(any(.tags[]; match("^5\\..(-slim)?$|latest")))'
+  )
 
-  echo "${LATEST_TAGS}"| jq -sr '.[] | " - " + (.tags | sort_by(.) | join(", "))' | sort -V
+  echo "${LATEST_TAGS}" | jq \
+    --slurp \
+    --raw-output \
+    '.[] | " - " + (.tags | sort_by(.) | join(", "))' | sort -V
 }
 
 # https://docs.docker.com/reference/api/hub/latest/#tag/authentication-api/operation/AuthCreateAccessToken
 function get_docker_access_token() {
-  curl --fail \
-    --silent \
-    --show-error \
+  echoinfo "Requesting Docker Hub access token..."
+
+  curl_with_retry \
     --header "Content-Type: application/json" \
     --data "{\"identifier\":\"${USERNAME}\",\"secret\":\"${PASSWORD}\"}" \
     https://hub.docker.com/v2/auth/token |
-    jq -r '.access_token'
+    jq \
+      --raw-output \
+      '.access_token'
 }
 
 function fill_readme_with_tags() {
