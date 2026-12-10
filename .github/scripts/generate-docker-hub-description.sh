@@ -6,36 +6,14 @@ function echoinfo() {
   echo "$@" >&2
 }
 
-function curl_with_retry() {
-  local max_attempts=5
-  local delay=2
-  local attempt=1
-  local output
-  local rc=0
-
-  while true; do
-    if output=$(
-      curl \
-        --fail \
-        --silent \
-        --show-error \
-        "$@"
-    ); then
-      printf '%s' "$output"
-      return 0
-    fi
-    rc=$?
-
-    if [ "$attempt" -ge "$max_attempts" ]; then
-      echo "curl failed after ${max_attempts} attempts (exit code: ${rc})"
-      exit 1
-    fi
-
-    echoinfo "Attempt ${attempt}/${max_attempts} failed (rc=${rc}); retrying in ${delay}s..."
-    sleep "$delay"
-    delay=$((delay * 2))
-    attempt=$((attempt + 1))
-  done
+function run_curl() {
+  curl \
+    --fail \
+    --silent \
+    --show-error \
+    --retry 5 \
+    --retry-delay 2 \
+    "$@"
 }
 
 # Returns an output _like_:
@@ -50,26 +28,21 @@ function get_formatted_latest_docker_tags() {
 
   while true; do
     local RESPONSE
-
     echoinfo "Fetching tags for ${REPO_NAME} (page ${PAGE})..."
-
-    RESPONSE=$(curl_with_retry \
+    RESPONSE=$(run_curl \
       --header "Authorization: Bearer ${TOKEN}" \
       "https://hub.docker.com/v2/repositories/$REPO_NAME/tags/?page=${PAGE}&page_size=100")
-
     local CURRENT_TAGS=$(
       echo "${RESPONSE}" | jq \
         --raw-output \
         '.results | group_by(.digest) | .[] | {image: .[0].name, tags: [.[].name]}'
     )
-
     local TAGS="${TAGS}${CURRENT_TAGS}"
     local HAS_NEXT=$(
       echo "${RESPONSE}" | jq \
         --raw-output \
         '.next'
     )
-
     if [ "$HAS_NEXT" == "null" ]; then
       break
     else
@@ -93,8 +66,7 @@ function get_formatted_latest_docker_tags() {
 # https://docs.docker.com/reference/api/hub/latest/#tag/authentication-api/operation/AuthCreateAccessToken
 function get_docker_access_token() {
   echoinfo "Requesting Docker Hub access token..."
-
-  curl_with_retry \
+  run_curl \
     --header "Content-Type: application/json" \
     --data "{\"identifier\":\"${USERNAME}\",\"secret\":\"${PASSWORD}\"}" \
     https://hub.docker.com/v2/auth/token |
