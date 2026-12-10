@@ -43,6 +43,7 @@ jobs:
       deployment: false
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write
     needs: prepare
     strategy:
