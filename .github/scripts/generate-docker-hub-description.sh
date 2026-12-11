@@ -21,43 +21,43 @@ function run_curl() {
 # - 5-jdk11, 5.3.7, 5.3.7-jdk11, latest-jdk11
 # - 5-jdk17, 5.5-jdk17, 5.5.0-jdk17, latest-jdk17
 function get_formatted_latest_docker_tags() {
-  local REPO_NAME=$1
-  local PAGE=1
-  local TAGS=""
-  local TOKEN=$(get_docker_access_token)
+  local repo_name=$1
+  local page=1
+  local tags=""
+  local token=$(get_docker_access_token)
 
   while true; do
-    local RESPONSE
-    echoinfo "Fetching tags for ${REPO_NAME} (page ${PAGE})..."
-    RESPONSE=$(run_curl \
-      --header "Authorization: Bearer ${TOKEN}" \
-      "https://hub.docker.com/v2/repositories/$REPO_NAME/tags/?page=${PAGE}&page_size=100")
-    local CURRENT_TAGS=$(
-      echo "${RESPONSE}" | jq \
+    local response
+    echoinfo "Fetching tags for ${repo_name} (page ${page})..."
+    response=$(run_curl \
+      --header "Authorization: Bearer ${token}" \
+      "https://hub.docker.com/v2/repositories/$repo_name/tags/?page=${page}&page_size=100")
+    local current_tags=$(
+      echo "${response}" | jq \
         --raw-output \
         '.results | group_by(.digest) | .[] | {image: .[0].name, tags: [.[].name]}'
     )
-    local TAGS="${TAGS}${CURRENT_TAGS}"
-    local HAS_NEXT=$(
-      echo "${RESPONSE}" | jq \
+    local tags="${tags}${current_tags}"
+    local has_next=$(
+      echo "${response}" | jq \
         --raw-output \
         '.next'
     )
-    if [ "$HAS_NEXT" == "null" ]; then
+    if [ "$has_next" == "null" ]; then
       break
     else
-      PAGE=$((PAGE + 1))
+      page=$((page + 1))
     fi
   done
 
-  local LATEST_TAGS=$(
-    echo "${TAGS}" | jq \
+  local latest_tags=$(
+    echo "${tags}" | jq \
       --slurp \
       --raw-output \
       '.[] | select(any(.tags[]; match("^5\\..(-slim)?$|latest")))'
   )
 
-  echo "${LATEST_TAGS}" | jq \
+  echo "${latest_tags}" | jq \
     --slurp \
     --raw-output \
     '.[] | " - " + (.tags | sort_by(.) | join(", "))' | sort -V
