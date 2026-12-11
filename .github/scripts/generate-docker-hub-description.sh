@@ -43,7 +43,7 @@ function get_formatted_latest_docker_tags() {
         --raw-output \
         '.next'
     )
-    if [ "$has_next" == "null" ]; then
+    if [[ "$has_next" == "null" ]]; then
       break
     else
       page=$((page + 1))
