@@ -149,6 +149,16 @@ jobs:
             echo "${FULL_PRIMARY_TAG}@${DIGEST} image not found, will run certification and publish"
           fi
 
+      - if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
+        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
+
+      - name: Install `preflight` OpenShift tool from GitHub
+        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
+        uses: redhat-actions/openshift-tools-installer@v3
+        with:
+          preflight: "latest"
+          source: github
+
       - id: unique-destination-tag
         if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
         run: |
@@ -163,107 +173,33 @@ jobs:
           # Add date suffix to create unique output tag (e.g. 5.4.1-jdk17-20250909130347)
           echo "tag=${{ steps.get-tags-to-push.outputs.primary-tag }}-$(date +"%Y%m%d%H%M%S")" >> ${GITHUB_OUTPUT}
 
-      - if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        uses: oras-project/setup-oras@5e2f2482b30b0cb3e14e67f89a80c88c659a7c63 # v2.0.3
-
-      - name: Copy new unique tag to RedHat Container Registry
+        # Arbritrary timeout
+      - timeout-minutes: 360
         if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
         run: |
-          # Deliberately only copy a single architecture - https://github.com/hazelcast/hazelcast-docker/pull/1042#issuecomment-3141395993
-          oras cp \
-            --recursive \
-            --platform ${PLATFORM_OS}/${PLATFORM_ARCH} \
-            docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ vars.DOCKERHUB_EE_IMAGE_NAME }}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
-            ${{ steps.scan_registry_secrets.outputs.SCAN_REPOSITORY }}:${{ steps.unique-destination-tag.outputs.tag }}
+          set -o errexit ${RUNNER_DEBUG:+-x}
+
+          . .github/scripts/rhel.functions.sh
+
+          until publish \
+            "${{ steps.scan_registry_secrets.outputs.PROJECT_ID }}" \
+            ${REDHAT_ROBOT_RHEL_API_KEY} \
+            "docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ vars.DOCKERHUB_EE_IMAGE_NAME }}:${{ steps.get-tags-to-push.outputs.primary-tag }}" \
+            "${{ steps.scan_registry_secrets.outputs.SCAN_REPOSITORY }}" \
+            "${{ steps.unique-destination-tag.outputs.tag }}" \
+            "${{ steps.get-tags-to-push.outputs.all-destination-tags }}" \
+            ${PLATFORM_OS}/${PLATFORM_ARCH}
+          do
+            # Sometimes publish fails for a variety of RedHat internal reasons (race conditions on publish, communication issues between RedHat service and image repository etc)
+            # Their suggestion is to to retry on failure until success
+            :
+          done
 
       - if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
         uses: ./.github/actions/cosign/validate
         with:
           image: ${{ steps.scan_registry_secrets.outputs.SCAN_REPOSITORY }}
           tag: ${{ steps.unique-destination-tag.outputs.tag }}
-
-      - name: Install `preflight` OpenShift tool from GitHub
-        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        uses: redhat-actions/openshift-tools-installer@v3
-        with:
-          preflight: "latest"
-          source: github
-
-      - name: Run preflight scan
-        id: preflight
-        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        run: |
-          source .github/scripts/logging.functions.sh
-
-          PREFLIGHT_OUTPUT=$(preflight check container "${{ steps.scan_registry_secrets.outputs.SCAN_REPOSITORY }}:${{ steps.unique-destination-tag.outputs.tag }}" \
-            --submit --pyxis-api-token=${REDHAT_ROBOT_RHEL_API_KEY} \
-            --certification-component-id=${{ steps.scan_registry_secrets.outputs.PROJECT_ID }} \
-            --docker-config ~/.docker/config.json \
-            2>&1 || true)
-
-          echo "${PREFLIGHT_OUTPUT}"
-
-          # Multi-arch images will have multiple image IDs
-          IMAGE_IDS=$(grep --perl-regexp --only-matching "image id is: \K[a-f0-9]+" <<< "${PREFLIGHT_OUTPUT}" || true)
-
-          if [[ -n "${IMAGE_IDS}" ]]; then
-            IMAGE_IDS_JSON=$(jq --raw-input --slurp --compact-output 'split("\n")[:-1]' <<< "${IMAGE_IDS}")
-            echo "IMAGE_IDS=${IMAGE_IDS_JSON}" >> ${GITHUB_ENV}
-          else
-            echoerr "Unable to extract image ID from preflight output:"
-            echoerr "${PREFLIGHT_OUTPUT}"
-            exit 1
-          fi
-
-      - name: Await publishing
-        # Although we use autopublish, this simply triggers an asynchronous process on the server side
-        # To _try_ to attain republish atomicity, we want to await the successful publishing of the new, unique tag _before_ we push (and implicitly replace) the existing tags
-        # Otherwise we'd replace a published image with an unpublished one
-        timeout-minutes: 60
-        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        run: |
-          set -o errexit ${RUNNER_DEBUG:+-x}
-
-          . .github/scripts/rhel.functions.sh
-
-          jq --raw-output '.[]' <<< "${IMAGE_IDS}" | while read IMAGE_ID; do
-            await_image_operation \
-              "${IMAGE_ID}" \
-              "${REDHAT_ROBOT_RHEL_API_KEY}" \
-              "publish"
-          done
-
-      - name: Copy remaining tags to RedHat Container Registry
-        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        run: |
-          oras cp \
-            --recursive \
-            --platform ${PLATFORM_OS}/${PLATFORM_ARCH} \
-            docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ vars.DOCKERHUB_EE_IMAGE_NAME }}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
-            ${{ steps.scan_registry_secrets.outputs.SCAN_REPOSITORY }}:${TAGS_TO_PUSH// /,}
-        env:
-          TAGS_TO_PUSH: ${{ steps.get-tags-to-push.outputs.all-destination-tags }}
-
-      - name: Check tags published
-        # Just because the tag has been pushed to the registry, does not guarantee it's accessible
-        # RedHat has a `sync-tags` operation that is performed asynchronously after publish - and there have been scenarios where this has gone wrong and the tag is not accessible
-        # As such, await completion and test
-        timeout-minutes: 240
-        if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
-        run: |
-          set -o errexit ${RUNNER_DEBUG:+-x}
-
-          . .github/scripts/rhel.functions.sh
-
-          jq --raw-output '.[]' <<< "${IMAGE_IDS}" | while read IMAGE_ID; do
-            check_image_tags \
-              "${{ steps.scan_registry_secrets.outputs.PROJECT_ID }}" \
-              "${IMAGE_ID}" \
-              "${REDHAT_ROBOT_RHEL_API_KEY}" \
-              "${TAGS_TO_PUSH}"
-          done
-        env:
-          TAGS_TO_PUSH: ${{ steps.get-tags-to-push.outputs.all-destination-tags }}
 
       - name: Check RedHat service status
         if: failure()
