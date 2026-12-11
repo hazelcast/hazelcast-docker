@@ -29,20 +29,25 @@ function get_formatted_latest_docker_tags() {
   while true; do
     local response
     echoinfo "Fetching tags for ${repo_name} (page ${page})..."
+
     response=$(run_curl \
       --header "Authorization: Bearer ${token}" \
       "https://hub.docker.com/v2/repositories/$repo_name/tags/?page=${page}&page_size=100")
+
     local current_tags=$(
       echo "${response}" | jq \
         --raw-output \
         '.results | group_by(.digest) | .[] | {image: .[0].name, tags: [.[].name]}'
     )
-    local tags="${tags}${current_tags}"
+
+    tags="${tags}${current_tags}"
+
     local has_next=$(
       echo "${response}" | jq \
         --raw-output \
         '.next'
     )
+
     if [[ "$has_next" == "null" ]]; then
       break
     else
@@ -66,6 +71,7 @@ function get_formatted_latest_docker_tags() {
 # https://docs.docker.com/reference/api/hub/latest/#tag/authentication-api/operation/AuthCreateAccessToken
 function get_docker_access_token() {
   echoinfo "Requesting Docker Hub access token..."
+
   run_curl \
     --header "Content-Type: application/json" \
     --data "{\"identifier\":\"${USERNAME}\",\"secret\":\"${PASSWORD}\"}" \
@@ -76,13 +82,13 @@ function get_docker_access_token() {
 }
 
 function fill_readme_with_tags() {
-   local filename=$1
-   local repo_name=$2
-   local matching_line="$3"
-   local tags_file="tags-$(basename "$repo_name").md"
-   get_formatted_latest_docker_tags "$repo_name" > "$tags_file"
+  local filename=$1
+  local repo_name=$2
+  local matching_line="$3"
+  local tags_file="tags-$(basename "$repo_name").md"
+  get_formatted_latest_docker_tags "$repo_name" > "$tags_file"
 
-   sed -i -e "/$matching_line/ {
+  sed -i -e "/$matching_line/ {
 a\\
 
 a\\
@@ -90,9 +96,9 @@ a\\
 a\\
 
 r $tags_file
-    }" "$filename"
+  }" "$filename"
 
-   rm "$tags_file"
+  rm "$tags_file"
 }
 
 cp README.md README-docker.md
