@@ -143,7 +143,6 @@ jobs:
 
           if [[ -n "${EXISTING_IMAGE_ID}" && "${EXISTING_IMAGE_ID}" != "null" ]]; then
             echonotice "Image ${FULL_PRIMARY_TAG}@${DIGEST} already published with image ID: ${EXISTING_IMAGE_ID}, skipping publish"
-            echo "IMAGE_IDS=[\"${EXISTING_IMAGE_ID}\"]" >> ${GITHUB_ENV}
             echo "IMAGE_ALREADY_PUBLISHED=true" >> ${GITHUB_OUTPUT}
           else
             echo "${FULL_PRIMARY_TAG}@${DIGEST} image not found, will run certification and publish"
