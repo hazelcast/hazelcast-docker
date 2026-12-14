@@ -192,7 +192,7 @@ jobs:
           do
             # Sometimes publish fails for a variety of RedHat internal reasons (race conditions on publish, communication issues between RedHat service and image repository etc)
             # Their suggestion is to to retry on failure until success
-            :
+            echo "Publish failed; retrying..."
           done
 
       - if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
