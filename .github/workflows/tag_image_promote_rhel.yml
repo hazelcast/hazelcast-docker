@@ -180,6 +180,9 @@ jobs:
           set -o errexit ${RUNNER_DEBUG:+-x}
 
           . .github/scripts/rhel.functions.sh
+          
+          attempt=1
+          echo_group "Publish attempt #${attempt}"
 
           until publish \
             "${{ steps.scan_registry_secrets.outputs.PROJECT_ID }}" \
@@ -193,7 +196,13 @@ jobs:
             # Sometimes publish fails for a variety of RedHat internal reasons (race conditions on publish, communication issues between RedHat service and image repository etc)
             # Their suggestion is to to retry on failure until success
             echo "Publish failed; retrying..."
+            
+            echo_group_end
+
+            attempt=$((attempt + 1))
+            echo_group "Publish retry attempt #${attempt}"
           done
+          echo_group_end
 
       - if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
         uses: ./.github/actions/cosign/validate
