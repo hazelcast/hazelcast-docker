@@ -177,7 +177,7 @@ jobs:
       - timeout-minutes: 360
         if: steps.image-already-published.outputs.IMAGE_ALREADY_PUBLISHED != 'true'
         run: |
-          set -o errexit ${RUNNER_DEBUG:+-x}
+          set -o errexit -o nounset -o pipefail ${RUNNER_DEBUG:+-x}
 
           . .github/scripts/rhel.functions.sh
           
