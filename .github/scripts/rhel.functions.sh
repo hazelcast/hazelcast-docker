@@ -139,7 +139,7 @@ __await_image_operation()
         ;;
       *)
         echo "Image '${image_id}' still not finished ${operation} (is ${status}), waiting..."
-        sleep 5
+        sleep 30
         ;;
     esac
   done
