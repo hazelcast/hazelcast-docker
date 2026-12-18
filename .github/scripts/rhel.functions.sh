@@ -12,9 +12,7 @@ __get_certification_project_image_request()
     --silent \
     --show-error \
     --header "X-API-KEY: ${api_key}" \
-    "https://catalog.redhat.com/api/containers/v1/images/id/${image_id}/requests?filter=operation==${operation}"
-
-  return 0
+    "https://catalog.redhat.com/api/containers/v1/images/id/${image_id}/requests?filter=operation==${operation}" || return
 }
 
 __get_image_tags()
@@ -29,10 +27,9 @@ __get_image_tags()
       --silent \
       --show-error \
       --header "X-API-KEY: ${api_key}" \
-      "https://catalog.redhat.com/api/containers/v1/images/id/${image_id}")
+      "https://catalog.redhat.com/api/containers/v1/images/id/${image_id}") || return
 
-  jq --raw-output '[.repositories[].tags[].name] | unique | .[]' <<< "${response}"
-  return 0
+  jq --raw-output '[.repositories[].tags[].name] | unique | .[]' <<< "${response}" || return
 }
 
 # Looks up a Pyxis image ID by digest within a certification project
@@ -43,14 +40,14 @@ get_image_id_by_digest()
   local api_key=$3
 
   # https://catalog.redhat.com/api/containers/docs/endpoints/RESTGetCertProjectsForProductListing.html
-  curl --fail \
-    --silent \
-    --show-error \
-    --header "X-API-KEY: ${api_key}" \
-    "https://catalog.redhat.com/api/containers/v1/projects/certification/id/${project_id}/images?filter=docker_image_digest==${digest};deleted!=true" | \
-    jq --raw-output '.data[0]._id'
+  response=$( \
+    curl --fail \
+        --silent \
+        --show-error \
+        --header "X-API-KEY: ${api_key}" \
+        "https://catalog.redhat.com/api/containers/v1/projects/certification/id/${project_id}/images?filter=docker_image_digest==${digest};deleted!=true") || return
 
-  return 0
+  jq --raw-output '.data[0]._id' <<< "${response}" || return
 }
 
 __sync_tags()
@@ -117,13 +114,13 @@ __await_image_operation()
 
   while true; do
     local request
-    request=$(__get_certification_project_image_request "${image_id}" "${api_key}" "${operation}")
+    request=$(__get_certification_project_image_request "${image_id}" "${api_key}" "${operation}") || return
     
     # Print request for status purposes
     jq <<< "${request}"
 
     local status
-    status=$(jq -r '.data[-1].status' <<< "${request}")
+    status=$(jq --raw-output --exit-status '.data[-1].status' <<< "${request}") || return
 
     # Check the status of the most recent repository entry
     case "${status}" in
@@ -154,10 +151,10 @@ __check_image_tags()
   local expected_tags=$4
 
   while true; do
-    __await_image_operation "${image_id}" "${api_key}" "sync-tags"
+    __await_image_operation "${image_id}" "${api_key}" "sync-tags" || return
 
     local actual_tags
-    actual_tags=$(__get_image_tags "${image_id}" "${api_key}")
+    actual_tags=$(__get_image_tags "${image_id}" "${api_key}") || return
 
     echodebug "Checking actual tags (${actual_tags}) contains all expected tags (${expected_tags})"
 
@@ -165,9 +162,8 @@ __check_image_tags()
       return 0
     else
       echo "Resyncing tags"
-      __sync_tags "${project_id}" "${image_id}" "${api_key}"
+      __sync_tags "${project_id}" "${image_id}" "${api_key}" || return
     fi
-
   done
 }
 
@@ -187,7 +183,7 @@ publish()
     --recursive \
     --platform "${platform}" \
     "${image_source}" \
-    "${target_repository}:${unique_destination_tag}"
+    "${target_repository}:${unique_destination_tag}" || return
 
   # Run preflight scan
   local preflight_output
@@ -220,7 +216,7 @@ publish()
     __await_image_operation \
       "${image_id}" \
       "${api_key}" \
-      "publish"
+      "publish" || return
   done <<< "${image_ids}"
 
   # Copy remaining tags to the RedHat Container Registry
@@ -228,7 +224,7 @@ publish()
     --recursive \
     --platform "${platform}" \
     "${image_source}" \
-    "${target_repository}:${tags_to_push// /,}"
+    "${target_repository}:${tags_to_push// /,}" || return
 
   # Check tags published
   # Just because the tag has been pushed to the registry, does not guarantee it's accessible
@@ -239,7 +235,7 @@ publish()
       "${project_id}" \
       "${image_id}" \
       "${api_key}" \
-      "${tags_to_push}"
+      "${tags_to_push}" || return
   done <<< "${image_ids}"
 
   return 0
