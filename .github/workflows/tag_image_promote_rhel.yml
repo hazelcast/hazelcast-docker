@@ -178,12 +178,20 @@ jobs:
         run: |
           set -o errexit -o nounset -o pipefail ${RUNNER_DEBUG:+-x}
 
-          . .github/scripts/rhel.functions.sh
+          . .github/scripts/logging.functions.sh
+
+          publish_with_timeout() {
+            # https://stackoverflow.com/a/31311722
+            timeout 2h bash -o errexit -o nounset -o pipefail ${RUNNER_DEBUG:+-x} -c '
+              . .github/scripts/rhel.functions.sh
+              publish "$@"
+            ' _ "$@"
+          }
           
           attempt=1
           echo_group "Publish attempt #${attempt}"
 
-          until publish \
+          until publish_with_timeout \
             "${{ steps.scan_registry_secrets.outputs.PROJECT_ID }}" \
             ${REDHAT_ROBOT_RHEL_API_KEY} \
             "docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ vars.DOCKERHUB_EE_IMAGE_NAME }}:${{ steps.get-tags-to-push.outputs.primary-tag }}" \
