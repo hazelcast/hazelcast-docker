@@ -209,7 +209,7 @@ jobs:
           # oras expects HTTPS registry but local is HTTP
           oras cp \
             --from-plain-http \
-            --recursive \
+            --include-referrers \
             ${LOCAL_IMAGE_NAME}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
             docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ matrix.distribution-type.image-name }}:${{ steps.get-tags-to-push.outputs.primary-tag }}
 
