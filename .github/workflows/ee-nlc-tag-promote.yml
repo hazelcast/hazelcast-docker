@@ -90,7 +90,7 @@ jobs:
       - name: Push image to remote registry
         run: |
           oras cp \
-            --recursive \
+            --include-referrers \
             ${NLC_IMAGE_REGISTRY_URL}/hazelcast_cloud/${{ vars.NLC_IMAGE_NAME }}-${{ vars.PREPROD_REGISTRY }}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
             ${NLC_IMAGE_REGISTRY_URL}/hazelcast_cloud/${{ vars.NLC_IMAGE_NAME }}:${TAGS_TO_PUSH// /,}
         env:

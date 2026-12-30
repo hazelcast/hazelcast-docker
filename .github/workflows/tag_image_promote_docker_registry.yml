@@ -110,7 +110,7 @@ jobs:
       - name: Push image to remote registry
         run: |
           oras cp \
-            --recursive \
+            --include-referrers \
             docker.io/${{ vars.DOCKERHUB_ORGANIZATION }}/${{ vars.PREPROD_REGISTRY }}-${{ matrix.distribution-type.image-name }}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
             ${REMOTE_REGISTRY}/${{ matrix.distribution-type.image-name }}:${TAGS_TO_PUSH// /,}
         env:

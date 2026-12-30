@@ -184,7 +184,7 @@ publish()
   # Copy new unique tag to RedHat Container Registry
   # Deliberately only copy a single architecture - https://github.com/hazelcast/hazelcast-docker/pull/1042#issuecomment-3141395993
   oras cp \
-    --recursive \
+    --include-referrers \
     --platform "${platform}" \
     "${image_source}" \
     "${target_repository}:${unique_destination_tag}"
@@ -225,7 +225,7 @@ publish()
 
   # Copy remaining tags to the RedHat Container Registry
   oras cp \
-    --recursive \
+    --include-referrers \
     --platform "${platform}" \
     "${image_source}" \
     "${target_repository}:${tags_to_push// /,}"

@@ -200,7 +200,7 @@ jobs:
           # oras expects HTTPS registry but local is HTTP
           oras cp \
             --from-plain-http \
-            --recursive \
+            --include-referrers \
             ${LOCAL_IMAGE_NAME}:${{ steps.get-tags-to-push.outputs.primary-tag }} \
             ${NLC_IMAGE_REGISTRY_URL}/hazelcast_cloud/${{ vars.NLC_IMAGE_NAME }}-${{ vars.PREPROD_REGISTRY }}:${{ steps.get-tags-to-push.outputs.primary-tag }}
 

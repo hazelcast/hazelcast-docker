@@ -16,7 +16,7 @@ runs:
         source /dev/stdin <<< "$(curl --fail --retry 5 --retry-all-errors --show-error --silent https://raw.githubusercontent.com/hazelcast/github-actions-common-scripts/main/logging.functions.sh)"
 
         # https://github.com/sigstore/cosign-installer#usage
-        # Image signatures can take a couple of seconds to appear after the main image (suspect "oras cp --recursive" is not fully atomic), so poll for completion
+        # Image signatures can take a couple of seconds to appear after the main image (suspect "oras cp --include-referrers" is not fully atomic), so poll for completion
 
         MAX_ATTEMPTS=100
         verified=false
